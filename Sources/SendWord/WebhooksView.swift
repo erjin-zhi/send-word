@@ -33,6 +33,15 @@ struct WebhooksView: View {
                 if let id = selection, engine.config.webhooks.contains(where: { $0.id == id }) {
                     WebhookEditor(webhook: binding(id), onDelete: { delete(id) })
                         .id(id)
+                } else if engine.config.webhooks.isEmpty {
+                    ContentUnavailableView {
+                        Label("先添加一个 WebHook", systemImage: "link.badge.plus")
+                    } description: {
+                        Text("WebHook 是消息发往的地址，比如企业微信、飞书、钉钉机器人或自建服务。添加后，在「系统通知」和「Agent 回复」里选择要转发到哪里。")
+                    } actions: {
+                        Button("添加 WebHook") { add() }
+                            .prominentGlassButton()
+                    }
                 } else {
                     Text("选择或添加一个 WebHook").foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -43,9 +52,7 @@ struct WebhooksView: View {
         .navigationTitle("WebHook")
         .toolbar {
             Button {
-                let w = Webhook(name: "WebHook \(engine.config.webhooks.count + 1)", url: "")
-                engine.config.webhooks.append(w)
-                selection = w.id
+                add()
             } label: {
                 Label("添加 WebHook", systemImage: "plus")
             }
@@ -53,6 +60,12 @@ struct WebhooksView: View {
         .onAppear {
             if selection == nil { selection = engine.config.webhooks.first?.id }
         }
+    }
+
+    private func add() {
+        let w = Webhook(name: "WebHook \(engine.config.webhooks.count + 1)", url: "")
+        engine.config.webhooks.append(w)
+        selection = w.id
     }
 
     private func delete(_ id: UUID) {
@@ -79,6 +92,7 @@ struct WebhookEditor: View {
     @State private var pendingTemplate: MessageTemplate?
     @State private var savingName: String?
     @State private var confirmDelete = false
+    @State private var previewAgent: Bool?
 
     var body: some View {
         Form {
@@ -102,7 +116,12 @@ struct WebhookEditor: View {
                 HStack {
                     templateMenu
                     Menu("插入字段") {
-                        ForEach(NotificationField.allCases) { f in
+                        Section("Agent 回复") {
+                            ForEach(NotificationField.allCases.filter(\.isAgentField)) { f in
+                                Button("\(f.label)  {{\(f.rawValue)}}") { editor.insert(f) }
+                            }
+                        }
+                        ForEach(NotificationField.allCases.filter { !$0.isAgentField }) { f in
                             Button("\(f.label)  {{\(f.rawValue)}}") { editor.insert(f) }
                         }
                     }
@@ -112,6 +131,11 @@ struct WebhookEditor: View {
                 }
                 TemplateTextView(text: $webhook.template, controller: editor)
                     .frame(minHeight: 170)
+                if !TemplateRenderer.fields(in: webhook.template).isDisjoint(with: [.agentJSONL, .agentPrompt, .agentSessionTitle]) {
+                    Label("提问、会话标题或回复 JSONL 可能含有私人信息，请确认接收方可信。", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
                 Text("输入 @ 会弹出通知字段列表，↑↓ 选择、回车插入。字段后面可以加格式，例如 {{date|datetime}} 显示成“11-09 00:17”，{{body|quote}} 把正文变成引用块；可用格式：time、date、datetime、quote、oneline。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -119,13 +143,21 @@ struct WebhookEditor: View {
                 Text("消息模板")
             }
 
-            Section("预览（用示例通知填充）") {
-                TemplatePreview(template: webhook.template)
+            Section("预览和测试") {
+                Picker("示例数据", selection: Binding(
+                    get: { previewAgent ?? TemplateRenderer.fields(in: webhook.template).contains(where: \.isAgentField) },
+                    set: { previewAgent = $0 }
+                )) {
+                    Text("系统通知").tag(false)
+                    Text("Agent 回复").tag(true)
+                }
+                .pickerStyle(.segmented)
+                TemplatePreview(template: webhook.template, agent: previewAgent)
             }
 
             Section {
                 HStack {
-                    Button("发送测试消息") { engine.sendTest(to: webhook) }
+                    Button("发送测试消息") { engine.sendTest(to: webhook, agent: previewAgent) }
                         .disabled(webhook.url.isEmpty)
                     if let r = engine.testResults[webhook.id] {
                         Text(r.summary)
@@ -153,7 +185,7 @@ struct WebhookEditor: View {
         .confirmationDialog("删除“\(webhook.name)”？", isPresented: $confirmDelete) {
             Button("删除", role: .destructive, action: onDelete)
         } message: {
-            Text("使用它的转发规则会同时移除这个目标。")
+            Text("系统通知规则和 Agent 回复中选了它的地方，会同时移除这个目标。")
         }
         .alert("保存为常用模板", isPresented: Binding(get: { savingName != nil }, set: { if !$0 { savingName = nil } })) {
             TextField("模板名称", text: Binding(get: { savingName ?? "" }, set: { savingName = $0 }))
@@ -202,9 +234,10 @@ struct WebhookEditor: View {
 /// 用示例通知渲染模板，显示结果或错误。
 struct TemplatePreview: View {
     let template: String
+    var agent: Bool? = nil
 
     var body: some View {
-        switch Result(catching: { try TemplateRenderer.render(template, with: WebhookSender.sampleRecord()) }) {
+        switch Result(catching: { try TemplateRenderer.render(template, with: TemplateRenderer.sample(for: template, agent: agent)) }) {
         case .success(let msg):
             VStack(alignment: .leading, spacing: 6) {
                 Label(msg.isJSON ? "JSON 格式正确" : "按纯文本发送", systemImage: "checkmark.circle")

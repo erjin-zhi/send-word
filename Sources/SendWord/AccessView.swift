@@ -2,111 +2,69 @@ import AppKit
 import SwiftUI
 import RelayCore
 
-// MARK: - 权限页
+// MARK: - 系统通知：授权区块
 
-struct AccessView: View {
+/// 嵌在「系统通知」页顶部的授权说明。已授权时只显示状态，未授权时给出两种授权方式。
+struct AccessHeaderSections: View {
     @EnvironmentObject private var engine: RelayEngine
-    @State private var showDetails = false
-    @State private var confirmRevoke = false
 
     private var granted: Bool { engine.access == .ok }
 
     var body: some View {
-        Form {
-            Section {
-                header
-            }
+        Section {
+            header
+        }
 
-            if granted {
-                Section("状态") {
-                    LabeledContent("读取方式") {
-                        Text(FolderGrant.hasSavedGrant ? "只读取通知文件夹" : "完全磁盘访问权限")
-                    }
-                    LabeledContent("通知数据库") {
-                        Label("已连接，正在读取新通知", systemImage: "circle.fill")
-                            .labelStyle(StatusDotLabelStyle(color: .green))
-                    }
-                    LabeledContent("转发") {
-                        if engine.config.forwardingEnabled {
-                            Label("进行中", systemImage: "circle.fill").labelStyle(StatusDotLabelStyle(color: .green))
-                        } else {
-                            Label("已暂停，新通知只记录不发送", systemImage: "circle.fill").labelStyle(StatusDotLabelStyle(color: .orange))
-                        }
-                    }
-                    LabeledContent("本次启动后转发") {
-                        Text("\(engine.forwardedCount) 条").monospacedDigit()
+        if granted {
+            Section("状态") {
+                LabeledContent("读取方式") {
+                    Text(FolderGrant.hasSavedGrant ? "通知文件夹授权" : "完全磁盘访问权限")
+                }
+                LabeledContent("通知数据库") {
+                    Label("已连接，正在读取新通知", systemImage: "circle.fill")
+                        .labelStyle(StatusDotLabelStyle(color: .green))
+                }
+                LabeledContent("转发") {
+                    if engine.config.forwardingEnabled {
+                        Label("进行中", systemImage: "circle.fill").labelStyle(StatusDotLabelStyle(color: .green))
+                    } else {
+                        Label("已暂停，新通知只记录不发送", systemImage: "circle.fill").labelStyle(StatusDotLabelStyle(color: .orange))
                     }
                 }
-            } else {
-                Section {
-                    MethodRow(
-                        icon: "folder.badge.gearshape",
-                        title: "只允许读取通知文件夹",
-                        badge: "推荐",
-                        text: "弹出的窗口已经定位好，直接点「授权」。捎信只能看到存放通知的这一个文件夹。"
-                    ) {
-                        Button("授权读取通知…") { pickFolder() }
-                            .prominentGlassButton()
-                    }
-                }
-                Section {
-                    MethodRow(
-                        icon: "lock.shield",
-                        title: "打开完全磁盘访问权限",
-                        badge: nil,
-                        text: "上面的方式不起作用时再用。把屏幕上出现的捎信图标拖进系统设置的列表，再打开开关。"
-                    ) {
-                        Button("打开系统设置") { AccessGuide.shared.start(engine: engine) }
-                    }
+                LabeledContent("本次启动后转发") {
+                    Text("\(engine.forwardedCount) 条（含 Agent 回复）").monospacedDigit()
                 }
             }
-
+        } else {
             Section {
-                DisclosureGroup("技术细节", isExpanded: $showDetails) {
-                    LabeledContent("通知数据库") {
-                        Text(engine.databasePath)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .help(engine.databasePath)
-                    }
-                    if case .denied(let msg) = engine.access {
-                        LabeledContent("系统返回") { Text(msg).textSelection(.enabled) }
-                    }
-                    ScrollView {
-                        Text(engine.diagnostics.joined(separator: "\n"))
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                    }
-                    .frame(height: 140)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    HStack {
-                        if FolderGrant.hasSavedGrant {
-                            Button("撤销文件夹授权…", role: .destructive) { confirmRevoke = true }
-                        }
-                        Spacer()
-                        Button("复制记录") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(engine.diagnostics.joined(separator: "\n"), forType: .string)
-                        }
-                        Button("重新检测") { engine.retryAccess() }
-                    }
+                MethodRow(
+                    icon: "folder.badge.gearshape",
+                    title: "只允许读取通知文件夹",
+                    badge: "推荐",
+                    text: "弹出的窗口已经定位好，直接点「授权」。本次授权仅限通知文件夹。"
+                ) {
+                    Button("授权读取通知…") { pickFolder() }
+                        .prominentGlassButton()
+                }
+            }
+            Section {
+                MethodRow(
+                    icon: "lock.shield",
+                    title: "打开完全磁盘访问权限",
+                    badge: nil,
+                    text: "上面的方式不起作用时再用。把屏幕上出现的捎信图标拖进系统设置的列表，再打开开关。"
+                ) {
+                    Button("打开系统设置") { AccessGuide.shared.start(engine: engine) }
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("权限")
-        .confirmationDialog("撤销文件夹授权？", isPresented: $confirmRevoke) {
-            Button("撤销", role: .destructive) {
-                FolderGrant.clear()
-                engine.note("已撤销文件夹授权")
-                engine.retryAccess()
+
+        if !granted {
+            Section {
+                Text("只想接收 AI 工具的最终回复？可在「Agent 回复」单独授权，无需读取系统通知。")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        } message: {
-            Text("撤销后捎信读不到通知，转发会停止，需要重新授权。")
         }
     }
 
@@ -127,9 +85,7 @@ struct AccessView: View {
                 Text(granted ? "已经可以读取通知" : "允许捎信读取通知")
                     .font(.title3.weight(.semibold))
                 Text(granted
-                     ? (engine.config.forwardingEnabled
-                        ? "捎信在后台留意新通知，并按你设置的规则转发。"
-                        : "转发已暂停。新通知仍会出现在「最近通知」里，但不会发送。")
+                     ? "捎信在后台留意新通知，并按你设置的规则转发。"
                      : "macOS 不让 App 互相查看通知，需要你允许一次。下面两种方式选一种就行。")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +118,59 @@ struct AccessView: View {
     }
 }
 
-/// 一种授权方式：左边图标，中间说明，右边按钮。
+/// 授权细节、撤销和重新检测，放在「系统通知」页底部。
+struct AccessDetailsSection: View {
+    @EnvironmentObject private var engine: RelayEngine
+    @State private var showDetails = false
+    @State private var confirmRevoke = false
+
+    var body: some View {
+        Section {
+            DisclosureGroup("技术细节", isExpanded: $showDetails) {
+                LabeledContent("通知数据库") {
+                    Text(engine.databasePath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(engine.databasePath)
+                }
+                if case .denied(let msg) = engine.access {
+                    LabeledContent("系统返回") { Text(msg).textSelection(.enabled) }
+                }
+                ScrollView {
+                    Text(engine.diagnostics.joined(separator: "\n"))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(height: 140)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                HStack {
+                    if FolderGrant.hasSavedGrant {
+                        Button("撤销文件夹授权…", role: .destructive) { confirmRevoke = true }
+                    }
+                    Spacer()
+                    Button("复制记录") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(engine.diagnostics.joined(separator: "\n"), forType: .string)
+                    }
+                    Button("重新检测") { engine.retryAccess() }
+                }
+            }
+        }
+        .confirmationDialog("撤销文件夹授权？", isPresented: $confirmRevoke) {
+            Button("撤销", role: .destructive) {
+                FolderGrant.clear()
+                engine.note("已撤销文件夹授权")
+                engine.retryAccess()
+            }
+        } message: {
+            Text("撤销后需要重新授权才能读取系统通知。Agent 回复的授权不受影响。")
+        }
+    }
+}
 private struct MethodRow<Action: View>: View {
     let icon: String
     let title: String

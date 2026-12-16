@@ -5,9 +5,11 @@ public struct DeliveryResult: Sendable {
     public let webhookName: String
     public let statusCode: Int?
     public let error: String?
-    /// 实际发出去的请求，用于在转发记录里查看。模板出错、地址无效时为 nil。
-    public var request: SentRequest?
-    /// 平台返回的原文（过长时截断）。
+    /// 按发送顺序保存实际请求。某一段失败后，不再发送剩余部分。
+    public let requests: [SentRequest]
+    public let partCount: Int
+    public var request: SentRequest? { requests.last }
+    /// 最后一次请求的平台返回原文（过长时截断）。
     public var responseBody: String?
     /// 从发出请求到收到响应的耗时。
     public var duration: TimeInterval?
@@ -15,6 +17,11 @@ public struct DeliveryResult: Sendable {
     public var ok: Bool { error == nil && (statusCode.map { (200..<300).contains($0) } ?? false) }
 
     public var summary: String {
+        if partCount > 1 {
+            if ok { return "成功（共 \(partCount) 段）" }
+            let reason = error ?? statusCode.map { "HTTP \($0)" } ?? "未知原因"
+            return "失败（第 \(requests.count)/\(partCount) 段）：\(reason)"
+        }
         if let error { return "失败：\(error)" }
         if let statusCode { return ok ? "成功（HTTP \(statusCode)）" : "失败（HTTP \(statusCode)）" }
         return "未知结果"
@@ -46,11 +53,12 @@ public struct SentRequest: Sendable {
 /// 按 WebHook 的模板生成消息并 POST 出去。
 public enum WebhookSender {
     public static func send(_ record: NotificationRecord, to webhook: Webhook, session: URLSession = .shared) async -> DeliveryResult {
-        var sent: SentRequest?
+        var sent: [SentRequest] = []
+        var partCount = 0
         func result(_ status: Int?, _ error: String?, response: Data? = nil, duration: TimeInterval? = nil) -> DeliveryResult {
             DeliveryResult(
                 webhookID: webhook.id, webhookName: webhook.name, statusCode: status, error: error,
-                request: sent, responseBody: response.map(responseText), duration: duration
+                requests: sent, partCount: partCount, responseBody: response.map(responseText), duration: duration
             )
         }
         guard let url = URL(string: webhook.url.trimmingCharacters(in: .whitespaces)),
@@ -58,28 +66,85 @@ public enum WebhookSender {
         else { return result(nil, "WebHook 地址无效") }
 
         let message: RenderedMessage
+        let bodies: [Data]
         do {
             message = try TemplateRenderer.render(webhook.template, with: record)
+            if record.agentReply != nil, message.isJSON,
+               url.host?.lowercased() == "qyapi.weixin.qq.com", url.path == "/cgi-bin/webhook/send" {
+                bodies = try weComBodies(message.body)
+            } else {
+                bodies = [message.body]
+            }
         } catch {
             return result(nil, "\(error)")
         }
 
+        partCount = bodies.count
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue(message.contentType, forHTTPHeaderField: "Content-Type")
-        request.httpBody = message.body
-        sent = SentRequest(
-            url: url.absoluteString, method: "POST", contentType: message.contentType,
-            body: String(decoding: message.body, as: UTF8.self)
-        )
         let start = Date()
-        do {
-            let (data, response) = try await session.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode
-            return result(status, platformError(in: data), response: data, duration: Date().timeIntervalSince(start))
-        } catch {
-            return result(nil, error.localizedDescription, duration: Date().timeIntervalSince(start))
+        for body in bodies {
+            if Task.isCancelled {
+                return result(nil, "已取消发送", duration: Date().timeIntervalSince(start))
+            }
+            request.httpBody = body
+            sent.append(SentRequest(
+                url: url.absoluteString, method: "POST", contentType: message.contentType,
+                body: String(decoding: body, as: UTF8.self)
+            ))
+            do {
+                let (data, response) = try await session.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode
+                let error = platformError(in: data)
+                if let status, (200..<300).contains(status), error == nil, sent.count < partCount { continue }
+                return result(status, error, response: data, duration: Date().timeIntervalSince(start))
+            } catch {
+                return result(nil, error.localizedDescription, duration: Date().timeIntervalSince(start))
+            }
         }
+        return result(nil, "没有可发送的消息")
+    }
+
+    /// 按最终渲染出的内容计量，连同模板标题和分段编号一起控制字节数。
+    private static func weComBodies(_ data: Data) throws -> [Data] {
+        guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = json["msgtype"] as? String, type == "text" || type == "markdown",
+              var payload = json[type] as? [String: Any], let content = payload["content"] as? String
+        else { return [data] }
+        let limit = type == "text" ? 2_000 : 4_000
+        let bytes = content.utf8.count
+        guard bytes > limit else { return [data] }
+
+        // 段数不会超过字节数。预留编号后，按完整字符切分，优先在后半段的换行处断开。
+        let budget = limit - "[\(bytes)/\(bytes)]\n".utf8.count
+        var parts: [Substring] = []
+        var start = content.startIndex
+        while start < content.endIndex {
+            var end = start
+            var newline: String.Index?
+            var size = 0
+            while end < content.endIndex {
+                let character = content[end]
+                size += character.utf8.count
+                if size > budget { break }
+                content.formIndex(after: &end)
+                if character.isNewline, size >= budget / 2 { newline = end }
+            }
+            guard end != start else { throw OversizedCharacter() }
+            if end != content.endIndex, let newline { end = newline }
+            parts.append(content[start..<end])
+            start = end
+        }
+        return try parts.enumerated().map { index, part in
+            payload["content"] = "[\(index + 1)/\(parts.count)]\n\(part)"
+            json[type] = payload
+            return try JSONSerialization.data(withJSONObject: json, options: [.withoutEscapingSlashes])
+        }
+    }
+
+    private struct OversizedCharacter: Error, CustomStringConvertible {
+        var description: String { "消息中有单个字符超过企业微信分段长度，无法发送" }
     }
 
     /// 返回内容转成文字，最多保留 8 KB。

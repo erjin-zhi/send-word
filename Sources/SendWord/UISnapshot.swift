@@ -14,11 +14,15 @@ enum UISnapshot {
 
     /// 开发用：`SEND_WORD_SNAPSHOT_DEMO_WEBHOOK=<本地地址>` 时，往这个地址发几条示例消息，
     /// 让“转发记录”里有内容可截图。不改动配置。
+    private static weak var engine: RelayEngine?
+
     static func sendDemoDeliveries(_ engine: RelayEngine) {
+        Self.engine = engine
         guard directory != nil, let url = ProcessInfo.processInfo.environment["SEND_WORD_SNAPSHOT_DEMO_WEBHOOK"] else { return }
         let hook = Webhook(name: "本地测试", url: url, template: BuiltinTemplates.wecomText.body)
         engine.deliver(WebhookSender.sampleRecord(), to: hook)
-        engine.deliver(WebhookSender.sampleRecord(), to: Webhook(name: "无效地址", url: "notaurl"))
+        engine.deliver(AgentReply.sampleRecord(), to: hook)
+        engine.deliver(WebhookSender.sampleRecord(), to: Webhook(name: "无效地址", url: "notaurl"), manual: true)
     }
 
     static func runIfRequested() {
@@ -32,6 +36,24 @@ enum UISnapshot {
                 NSApp.terminate(nil); return
             }
             window.makeKeyAndOrderFront(nil)
+            switch ProcessInfo.processInfo.environment["SEND_WORD_SNAPSHOT_APPEARANCE"] {
+            // 截图用：不随系统深浅色变化，文档里的图风格一致。
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            default: break
+            }
+            if let size = ProcessInfo.processInfo.environment["SEND_WORD_SNAPSHOT_SIZE"]?.split(separator: "x").compactMap({ Double($0) }),
+               size.count == 2 {
+                // 截图用：固定窗口大小，文档里的图尺寸一致。
+                window.setContentSize(NSSize(width: size[0], height: size[1]))
+                try? await Task.sleep(for: .seconds(0.5))
+            }
+            if ProcessInfo.processInfo.environment["SEND_WORD_SNAPSHOT_DEMO_AGENT"] == "1" {
+                // 截图用：放一条示例 Agent 回复，按当前配置转发。
+                if let record = engine?.receiveDemo(AgentReply.sampleRecord()) {
+                    try? await Task.sleep(for: .seconds(0.8))
+                }
+            }
             if let loops = ProcessInfo.processInfo.environment["SEND_WORD_PERF_LOOP"], let n = Int(loops) {
                 // 采样用：在当前页反复收起/展开。
                 log(dir, "开始循环 \(ProcessInfo.processInfo.processIdentifier)")
@@ -65,6 +87,14 @@ enum UISnapshot {
                     try? await Task.sleep(for: .seconds(1.2))
                     if let sheet = window.attachedSheet { await capture(sheet, dir, "delivery-detail"); window.endSheet(sheet) }
                     else { log(dir, "没有弹出详情") }
+                }
+                if ProcessInfo.processInfo.environment["SEND_WORD_SNAPSHOT_RECORD"] == "1" {
+                    NotificationCenter.default.post(name: .selectSettingsPage, object: "recent")
+                    try? await Task.sleep(for: .seconds(1.2))
+                    NotificationCenter.default.post(name: .showFirstRecordDetail, object: nil)
+                    try? await Task.sleep(for: .seconds(1.2))
+                    if let sheet = window.attachedSheet { await capture(sheet, dir, "record-detail"); window.endSheet(sheet) }
+                    else { log(dir, "没有弹出通知详情") }
                 }
                 NSApp.terminate(nil); return
             }
@@ -180,4 +210,6 @@ extension Notification.Name {
     static let selectSettingsPage = Notification.Name("send-word.selectSettingsPage")
     /// 开发截图用：打开第一条转发记录的详情。
     static let showFirstDeliveryDetail = Notification.Name("send-word.showFirstDeliveryDetail")
+    /// 开发截图用：打开「最近通知」第一条的详情。
+    static let showFirstRecordDetail = Notification.Name("send-word.showFirstRecordDetail")
 }

@@ -5,7 +5,14 @@ import RelayCore
 /// 一条转发记录的详情：原始通知、发给 WebHook 的请求原文、平台返回的内容。
 struct DeliveryDetailView: View {
     let entry: DeliveryLogEntry
+    @EnvironmentObject private var engine: RelayEngine
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedPart = 0
+
+    private var request: SentRequest? {
+        let requests = entry.result.requests
+        return requests.indices.contains(selectedPart) ? requests[selectedPart] : nil
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,16 +26,30 @@ struct DeliveryDetailView: View {
                     if let d = entry.result.duration {
                         LabeledContent("耗时", value: "\(Int((d * 1000).rounded())) ms")
                     }
-                    if let req = entry.result.request {
+                    if let req = request {
                         LabeledContent("调试") {
-                            CopyButton(title: "复制 cURL", text: req.curlCommand)
+                            CopyButton(title: entry.result.partCount > 1 ? "复制所选段 cURL" : "复制 cURL", text: req.curlCommand)
                                 .help("复制成 curl 命令，在终端里重发同样的请求")
+                        }
+                    }
+                    if let hook = engine.config.webhooks.first(where: { $0.id == entry.result.webhookID }) {
+                        LabeledContent("重试") {
+                            Button("重新发送") { engine.deliver(entry.record, to: hook, manual: true) }
+                                .help("用同样的通知内容和「\(hook.name)」当前的模板再发一次")
+                                .disabled(!hook.enabled)
                         }
                     }
                 }
 
                 Section {
-                    if let req = entry.result.request {
+                    if let req = request {
+                        if entry.result.partCount > 1 {
+                            Picker("分段请求", selection: $selectedPart) {
+                                ForEach(entry.result.requests.indices, id: \.self) { index in
+                                    Text("第 \(index + 1) / \(entry.result.partCount) 段").tag(index)
+                                }
+                            }
+                        }
                         LabeledContent("地址") {
                             Text("\(req.method) \(req.url)")
                                 .font(.callout.monospaced())
@@ -45,8 +66,8 @@ struct DeliveryDetailView: View {
                     HStack {
                         Text("发送内容")
                         Spacer()
-                        if let body = entry.result.request?.body {
-                            CopyButton(text: body)
+                        if let body = request?.body {
+                            CopyButton(text: body).id(selectedPart)
                         }
                     }
                 }
@@ -61,7 +82,7 @@ struct DeliveryDetailView: View {
                         }
                     } header: {
                         HStack {
-                            Text("平台返回")
+                            Text(entry.result.partCount > 1 ? "平台返回（第 \(entry.result.requests.count) 段）" : "平台返回")
                             Spacer()
                             if let text = entry.result.responseBody, !text.isEmpty {
                                 CopyButton(text: text)
@@ -70,10 +91,14 @@ struct DeliveryDetailView: View {
                     }
                 }
 
-                Section("原始通知") {
-                    ForEach(fields, id: \.0) { label, value in
-                        LabeledContent(label) {
-                            Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
+                if let reply = entry.record.agentReply {
+                    AgentReplySections(reply: reply)
+                } else {
+                    Section("原始通知") {
+                        ForEach(entry.record.presentFields, id: \.0) { label, value in
+                            LabeledContent(label) {
+                                Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
+                            }
                         }
                     }
                 }
@@ -88,13 +113,104 @@ struct DeliveryDetailView: View {
             .padding()
         }
         .frame(minWidth: 560, idealWidth: 600, minHeight: 640, idealHeight: 720)
+        .onAppear {
+            // 分段发送时默认看最后一段：它的返回决定了整次发送的结果。
+            if entry.result.partCount > 1 { selectedPart = entry.result.requests.count - 1 }
+        }
     }
 
-    /// 通知里有值的字段。
-    private var fields: [(String, String)] {
-        NotificationField.allCases.compactMap { f in
-            guard let v = entry.record.value(for: f), !v.isEmpty else { return nil }
-            return (f.label, v)
+}
+
+struct AgentReplyDetailView: View {
+    let reply: AgentReply
+    @EnvironmentObject private var engine: RelayEngine
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                AgentReplySections(reply: reply)
+                Section {
+                    Menu("发送到…") {
+                        if engine.config.webhooks.filter(\.enabled).isEmpty {
+                            Text("还没有可用的 WebHook")
+                        }
+                        ForEach(engine.config.webhooks.filter(\.enabled)) { hook in
+                            Button(hook.name) { engine.send(reply, to: hook) }
+                        }
+                    }
+                    .disabled(engine.config.webhooks.filter(\.enabled).isEmpty)
+                    if let result = engine.lastManualResult(for: reply) {
+                        LabeledContent("最近一次测试", value: "\(result.webhookName)：\(result.summary)")
+                            .foregroundStyle(result.ok ? .green : .red)
+                    }
+                } header: {
+                    Text("测试发送")
+                } footer: {
+                    Text("用这条回复的完整内容和该 WebHook 的模板实际发送一次，用来确认通道是否通畅。")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding()
+        }
+        .frame(minWidth: 540, idealWidth: 620, minHeight: 460, idealHeight: 600)
+    }
+}
+
+struct AgentReplySections: View {
+    let reply: AgentReply
+    @State private var showPrompt = false
+    @State private var showJSONL = false
+
+    var body: some View {
+        Section(reply.source.name) {
+            LabeledContent(reply.source == .cursor ? "文件修改时间" : "完成时间", value: reply.date.formatted(date: .abbreviated, time: .standard))
+            if let title = reply.sessionTitle { LabeledContent("会话标题", value: title).textSelection(.enabled) }
+            if let project = reply.project { LabeledContent("项目", value: project) }
+            if let model = reply.model { LabeledContent("模型", value: model) }
+            if let duration = reply.duration { LabeledContent("本轮耗时", value: duration) }
+            if let tokens = reply.turnTokens { LabeledContent("本轮 Token 数", value: tokens.formatted()) }
+            if let count = reply.toolCount { LabeledContent("工具调用次数", value: count.formatted()) }
+            LabeledContent("会话 ID", value: reply.sessionID).textSelection(.enabled)
+        }
+        if let prompt = reply.prompt {
+            Section {
+                DisclosureGroup(isExpanded: $showPrompt) {
+                    Text(verbatim: prompt).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                } label: {
+                    HStack {
+                        Text("本轮提问")
+                        Spacer()
+                    }
+                    .clickToToggle($showPrompt)
+                }
+            }
+        }
+        Section {
+            Text(verbatim: reply.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        } header: {
+            HStack {
+                Text("完整回复")
+                Spacer()
+                CopyButton(text: reply.text)
+            }
+        }
+        Section {
+            DisclosureGroup(isExpanded: $showJSONL) {
+                CodeBlock(text: reply.rawJSONL)
+                CopyButton(title: "复制 JSONL", text: reply.rawJSONL)
+            } label: {
+                HStack {
+                    Text("回复 JSONL")
+                    Spacer()
+                }
+                .clickToToggle($showJSONL)
+            }
         }
     }
 }

@@ -1,11 +1,22 @@
 import SwiftUI
 import ServiceManagement
+import RelayCore
 
 struct GeneralSettingsView: View {
+    @EnvironmentObject private var engine: RelayEngine
     @ObservedObject private var launchAtLogin = LaunchAtLogin.shared
 
     var body: some View {
         Form {
+            Section {
+                Toggle("转发", isOn: $engine.config.forwardingEnabled)
+            } header: {
+                Text("转发")
+            } footer: {
+                Text("关闭后，系统通知和 Agent 回复都只在本机记录，不发送到 WebHook。菜单栏里也可以随时切换。")
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 Toggle("登录 Mac 时自动启动", isOn: Binding(
                     get: { launchAtLogin.isEnabled },

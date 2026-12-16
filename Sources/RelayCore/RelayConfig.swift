@@ -54,11 +54,19 @@ public struct DefaultRule: Codable, Hashable, Sendable {
     }
 }
 
+public struct AgentRule: Codable, Hashable, Sendable {
+    public var enabled = false
+    public var webhookIDs: [UUID] = []
+
+    public init() {}
+}
+
 public struct RelayConfig: Codable, Hashable, Sendable {
     /// 总开关：关掉后什么都不转发。
     public var forwardingEnabled: Bool
     public var webhooks: [Webhook]
     public var appRules: [AppRule]
+    private var agentRules: [String: AgentRule] = [:]
     public var defaultRule: DefaultRule
     /// 用户保存的常用模板（内置模板在 `BuiltinTemplates` 里，不存进配置）。
     public var templates: [MessageTemplate]
@@ -77,6 +85,7 @@ public struct RelayConfig: Codable, Hashable, Sendable {
         forwardingEnabled = try c.decodeIfPresent(Bool.self, forKey: .forwardingEnabled) ?? true
         webhooks = try c.decodeIfPresent([Webhook].self, forKey: .webhooks) ?? []
         appRules = try c.decodeIfPresent([AppRule].self, forKey: .appRules) ?? []
+        agentRules = try c.decodeIfPresent([String: AgentRule].self, forKey: .agentRules) ?? [:]
         defaultRule = try c.decodeIfPresent(DefaultRule.self, forKey: .defaultRule) ?? DefaultRule()
         templates = try c.decodeIfPresent([MessageTemplate].self, forKey: .templates) ?? []
     }
@@ -99,6 +108,21 @@ public struct RelayConfig: Codable, Hashable, Sendable {
             guard defaultRule.enabled else { return [] }
             ids = defaultRule.webhookIDs
         }
+        return enabledWebhooks(ids)
+    }
+
+    public subscript(agent source: AgentSource) -> AgentRule {
+        get { agentRules[source.rawValue] ?? AgentRule() }
+        set { agentRules[source.rawValue] = newValue }
+    }
+
+    public func targets(for source: AgentSource) -> [Webhook] {
+        let rule = self[agent: source]
+        guard forwardingEnabled, rule.enabled else { return [] }
+        return enabledWebhooks(rule.webhookIDs)
+    }
+
+    private func enabledWebhooks(_ ids: [UUID]) -> [Webhook] {
         var seen = Set<UUID>()
         return ids.compactMap { id in
             guard seen.insert(id).inserted else { return nil }

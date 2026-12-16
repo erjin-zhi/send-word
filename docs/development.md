@@ -19,7 +19,7 @@ open build/SendWord.app
 
 ## 构建与测试
 
-项目使用 Swift Package Manager，唯一的第三方依赖是负责自动更新的 [Sparkle](https://github.com/sparkle-project/Sparkle)，数据库访问使用系统 SQLite。
+项目使用 Swift Package Manager 管理 [Sparkle](https://github.com/sparkle-project/Sparkle) 和 [Zstandard](https://github.com/facebook/zstd)。Sparkle 负责自动更新。DSH 会话解压使用静态链接的 `libzstd`，构建脚本将许可证复制到应用资源目录。系统通知和 OpenCode 数据库使用系统 SQLite。
 
 ```bash
 # 编译
@@ -32,7 +32,7 @@ swift test
 ./scripts/build-app.sh
 ```
 
-单元测试覆盖通知解析、规则匹配、模板渲染、平台错误响应解析和 SQLite 测试数据库读取；真实系统授权和 Webhook 投递仍需手动验证。
+单元测试覆盖通知解析、规则匹配、模板渲染、平台错误响应和 SQLite 测试数据库读取。Agent 测试使用临时会话目录、压缩帧和 SQLite 数据库验证六个来源的完成标记、增量读取、去重与预览隔离，并用 URLProtocol 拦截企业微信分段请求。真实系统授权和 Webhook 投递仍需手动验证。
 
 构建脚本默认生成当前构建架构的应用，没有合并为 Universal Binary。若需要使用已有证书签名：
 
@@ -112,13 +112,17 @@ SEND_WORD_DEBUG=1 ./build/SendWord.app/Contents/MacOS/SendWord
 | `SEND_WORD_CONFIG` | 指定配置文件路径 |
 | `SEND_WORD_DEBUG=1` | 在标准错误输出中记录读取与发送调试信息 |
 | `SEND_WORD_SNAPSHOT` | 指定截图 / 性能日志输出目录；完成后自动退出 |
-| `SEND_WORD_SNAPSHOT_PAGES` | 指定截图页面，逗号分隔，如 `access,rules` |
-| `SEND_WORD_SNAPSHOT_DEMO_WEBHOOK` | 启动时往这个地址发两条示例消息（不改配置），让“转发记录”有内容可截图 |
+| `SEND_WORD_SNAPSHOT_PAGES` | 指定截图页面，逗号分隔，如 `webhooks,notifications` |
+| `SEND_WORD_SNAPSHOT_DEMO_WEBHOOK` | 启动时往这个地址发几条示例消息（不改配置），让“转发记录”有内容可截图 |
 | `SEND_WORD_SNAPSHOT_DETAIL=1` | 截完页面后再打开第一条转发记录的详情并截图 |
+| `SEND_WORD_SNAPSHOT_SIZE` | 截图前把窗口内容区设为指定大小，如 `1000x600` |
+| `SEND_WORD_SNAPSHOT_APPEARANCE` | 截图时固定为 `light` 或 `dark` 外观 |
+| `SEND_WORD_SNAPSHOT_DEMO_AGENT=1` | 截图前放入一条示例 Agent 回复，并按当前配置转发 |
+| `SEND_WORD_SNAPSHOT_RECORD=1` | 截完页面后再打开「最近通知」第一条的详情（含测试发送）并截图 |
 | `SEND_WORD_PERF_PAGES` | 指定需要测量侧边栏切换耗时的页面，逗号分隔 |
 | `SEND_WORD_FEED_URL` | 用指定的 appcast 地址代替正式更新源，用于本地测试更新流程 |
 
-截图和性能测量选项需要同时设置 `SEND_WORD_SNAPSHOT`。页面标识为 `rules`、`webhooks`、`templates`、`recent`、`general`、`access`、`updates`。截图模式禁用登录项注册和自动更新。自定义路径仍受当前进程的沙盒权限约束。
+截图和性能测量选项需要同时设置 `SEND_WORD_SNAPSHOT`。页面标识为 `webhooks`、`notifications`、`agents`、`recent`、`templates`、`general`、`updates`、`about`；旧标识 `rules`、`access` 会打开 `notifications`。截图模式禁用登录项注册和自动更新。自定义路径仍受当前进程的沙盒权限约束。
 
 ## 参与贡献
 

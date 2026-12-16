@@ -18,7 +18,7 @@ public struct MessageTemplate: Codable, Identifiable, Hashable, Sendable {
 public enum BuiltinTemplates {
     public static let genericJSON = MessageTemplate(
         id: UUID(uuidString: "6E0A0000-0000-4000-8000-000000000001")!,
-        name: "通用 JSON（全部字段）",
+        name: "通用 JSON（通知字段）",
         body: """
         {
           "appName": "{{appName}}",
@@ -60,7 +60,7 @@ public enum BuiltinTemplates {
         {
           "msgtype": "markdown",
           "markdown": {
-            "content": "### {{title}}\\n{{body|quote}}\\n<font color=\\"comment\\">{{appName}} · {{date|datetime}}</font>"
+            "content": "**【{{appName}}】{{title|oneline}}**\\n{{body}}"
           }
         }
         """
@@ -106,8 +106,28 @@ public enum BuiltinTemplates {
         """
     )
 
+    public static let agentJSON = MessageTemplate(
+        id: UUID(uuidString: "6E0A0000-0000-4000-8000-000000000041")!,
+        name: "Agent 回复 · JSON",
+        body: """
+        {
+          "agent": "{{appName}}",
+          "project": "{{agentProject}}",
+          "model": "{{agentModel}}",
+          "duration": "{{agentDuration}}",
+          "tokens": "{{agentTokens}}",
+          "toolCount": "{{agentToolCount}}",
+          "sessionID": "{{agentSessionID}}",
+          "messageID": "{{notificationID}}",
+          "reply": "{{body}}",
+          "date": "{{date}}"
+        }
+        """
+    )
+
     public static let all: [MessageTemplate] = [
         wecomText, wecomMarkdown, feishuText, dingtalkText, dingtalkMarkdown, genericJSON,
+        agentJSON,
     ]
 
     /// 根据 WebHook 地址猜是哪家平台，返回推荐模板。
@@ -183,6 +203,15 @@ public enum TemplateFilter: String, CaseIterable, Sendable {
 }
 
 public enum TemplateRenderer {
+    public static func fields(in template: String) -> Set<NotificationField> {
+        Set(placeholders(in: template).compactMap { field(named: $0.name) })
+    }
+
+    public static func sample(for template: String, agent: Bool? = nil) -> NotificationRecord {
+        let useAgent = agent ?? fields(in: template).contains(where: \.isAgentField)
+        return useAgent ? AgentReply.sampleRecord() : WebhookSender.sampleRecord()
+    }
+
     /// 匹配 `{{ 字段 }}`。
     public static let placeholderPattern = try! NSRegularExpression(pattern: #"\{\{\s*([^{}]+?)\s*\}\}"#)
 

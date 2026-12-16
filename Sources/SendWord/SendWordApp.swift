@@ -48,7 +48,7 @@ struct SendWordApp: App {
         engine.start()
         UISnapshot.sendDemoDeliveries(engine)
         _engine = StateObject(wrappedValue: engine)
-        showSettingsAtLaunch = isFirstRun || engine.access != .ok
+        showSettingsAtLaunch = isFirstRun || (engine.access != .ok && !engine.hasActiveAgent)
     }
 
     var body: some Scene {
@@ -71,7 +71,7 @@ struct SendWordApp: App {
 
     /// 正在转发：带角标的铃铛；暂停：划掉的铃铛；读不到通知：感叹号。
     private var menuIcon: String {
-        if case .denied = engine.access { return "exclamationmark.triangle" }
+        if case .denied = engine.access, !engine.hasActiveAgent { return "exclamationmark.triangle" }
         return engine.config.forwardingEnabled ? "bell.badge" : "bell.slash"
     }
 }
@@ -87,18 +87,13 @@ struct MenuContent: View {
             Divider()
         }
 
-        switch engine.access {
-        case .ok where engine.config.forwardingEnabled:
-            Text("正在转发通知 · 本次已转发 \(engine.forwardedCount) 条")
-        case .ok:
-            Text("已暂停转发 · 新通知只记录，不发送")
-        case .unknown:
-            Text("正在连接通知数据库…")
-        case .denied:
-            Text("还没有授权，暂时无法转发")
+        Text(notificationStatus)
+        Text(agentStatus)
+        if engine.config.forwardingEnabled, engine.forwardedCount > 0 {
+            Text("本次启动后已转发 \(engine.forwardedCount) 条")
         }
 
-        Toggle("转发通知", isOn: $engine.config.forwardingEnabled)
+        Toggle("转发", isOn: $engine.config.forwardingEnabled)
 
         Divider()
 
@@ -116,5 +111,28 @@ struct MenuContent: View {
     private func showSettings() {
         openWindow(id: "settings")
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private var paused: Bool { !engine.config.forwardingEnabled }
+
+    private var notificationStatus: String {
+        switch engine.access {
+        case .ok: return paused ? "系统通知：已暂停转发，只记录" : "系统通知：正在读取"
+        case .unknown: return "系统通知：正在连接…"
+        case .denied: return "系统通知：未授权"
+        }
+    }
+
+    private var agentStatus: String {
+        let watching = AgentSource.allCases.filter { engine.agentStatus[$0] == .watching || engine.agentStatus[$0] == .connecting }
+        if !watching.isEmpty {
+            let names = watching.map(\.name).joined(separator: "、")
+            return paused ? "Agent 回复：\(names)（已暂停转发）" : "Agent 回复：\(names)"
+        }
+        let failed = AgentSource.allCases.filter { if case .failed = engine.agentStatus[$0] { return true } else { return false } }
+        if !failed.isEmpty {
+            return "Agent 回复：\(failed.map(\.name).joined(separator: "、")) 读取失败"
+        }
+        return "Agent 回复：未开启"
     }
 }

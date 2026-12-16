@@ -34,6 +34,24 @@ public enum NotificationField: String, CaseIterable, Sendable, Identifiable {
     case attachments
     case userInfo
     case sender
+    case agentReply
+    case agentProject
+    case agentModel
+    case agentDuration
+    case agentTokens
+    case agentSessionTitle
+    case agentToolCount
+    case agentPrompt
+    case agentSessionID
+    case agentJSONL
+
+    public var isAgentField: Bool {
+        switch self {
+        case .agentReply, .agentProject, .agentModel, .agentDuration, .agentTokens,
+             .agentSessionTitle, .agentToolCount, .agentPrompt, .agentSessionID, .agentJSONL: return true
+        default: return false
+        }
+    }
 
     public var id: String { rawValue }
 
@@ -54,6 +72,16 @@ public enum NotificationField: String, CaseIterable, Sendable, Identifiable {
         case .attachments: return "附件"
         case .userInfo: return "自定义数据"
         case .sender: return "发送人"
+        case .agentReply: return "完整回复"
+        case .agentProject: return "项目名"
+        case .agentModel: return "模型"
+        case .agentDuration: return "本轮耗时"
+        case .agentTokens: return "本轮 Token 数"
+        case .agentSessionTitle: return "会话标题"
+        case .agentToolCount: return "工具调用次数"
+        case .agentPrompt: return "本轮提问"
+        case .agentSessionID: return "会话 ID"
+        case .agentJSONL: return "回复 JSONL"
         }
     }
 }
@@ -78,6 +106,7 @@ public struct NotificationRecord: Identifiable, Hashable, Sendable {
     public var attachments: String?
     public var userInfo: String?
     public var sender: String?
+    public var agentReply: AgentReply?
 
     public init(
         recID: Int64, bundleID: String, appName: String,
@@ -122,6 +151,16 @@ public struct NotificationRecord: Identifiable, Hashable, Sendable {
         case .attachments: return attachments
         case .userInfo: return userInfo
         case .sender: return sender
+        case .agentReply: return agentReply?.text
+        case .agentProject: return agentReply?.project
+        case .agentModel: return agentReply?.model
+        case .agentDuration: return agentReply?.duration
+        case .agentTokens: return agentReply?.turnTokens.map(String.init)
+        case .agentSessionTitle: return agentReply?.sessionTitle
+        case .agentToolCount: return agentReply?.toolCount.map(String.init)
+        case .agentPrompt: return agentReply?.prompt
+        case .agentSessionID: return agentReply?.sessionID
+        case .agentJSONL: return agentReply?.rawJSONL
         }
     }
 

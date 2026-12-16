@@ -20,6 +20,8 @@ SDK_VERSION="$(xcrun --show-sdk-version)"
 MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)"
 vtool -set-build-version macos "$MIN_VERSION" "$SDK_VERSION" -replace -output "$APP/Contents/MacOS/SendWord" "$BIN"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# SwiftPM 检出的文件可能是只读的，签名前需要清理副本上的扩展属性。
+install -m 0644 .build/checkouts/zstd/LICENSE "$APP/Contents/Resources/Zstandard-LICENSE.txt"
 swift scripts/make-icon.swift "$APP/Contents/Resources/AppIcon.icns"
 
 # 更新功能用的 Sparkle.framework 放进 Contents/Frameworks，并让可执行文件到那里找它。
