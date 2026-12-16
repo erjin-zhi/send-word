@@ -152,7 +152,7 @@ struct WebhookEditor: View {
                     Text("Agent 回复").tag(true)
                 }
                 .pickerStyle(.segmented)
-                TemplatePreview(template: webhook.template, agent: previewAgent)
+                TemplatePreview(template: webhook.template, agent: previewAgent, destination: webhook.destinationURL)
             }
 
             Section {
@@ -235,9 +235,11 @@ struct WebhookEditor: View {
 struct TemplatePreview: View {
     let template: String
     var agent: Bool? = nil
+    var destination: URL? = nil
 
     var body: some View {
-        switch Result(catching: { try TemplateRenderer.render(template, with: TemplateRenderer.sample(for: template, agent: agent)) }) {
+        let sample = TemplateRenderer.sample(for: template, agent: agent, destination: destination)
+        switch Result(catching: { try TemplateRenderer.render(template, with: sample, destination: destination) }) {
         case .success(let msg):
             VStack(alignment: .leading, spacing: 6) {
                 Label(msg.isJSON ? "JSON 格式正确" : "按纯文本发送", systemImage: "checkmark.circle")

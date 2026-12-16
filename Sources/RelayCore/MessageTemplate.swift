@@ -55,12 +55,12 @@ public enum BuiltinTemplates {
 
     public static let wecomMarkdown = MessageTemplate(
         id: UUID(uuidString: "6E0A0000-0000-4000-8000-000000000012")!,
-        name: "企业微信 · Markdown",
+        name: "企业微信 · Markdown V2",
         body: """
         {
-          "msgtype": "markdown",
-          "markdown": {
-            "content": "**【{{appName}}】{{title|oneline}}**\\n{{body}}"
+          "msgtype": "markdown_v2",
+          "markdown_v2": {
+            "content": "**【{{appName}}】{{title|oneline}}**\\n\\n{{body}}"
           }
         }
         """
@@ -207,9 +207,13 @@ public enum TemplateRenderer {
         Set(placeholders(in: template).compactMap { field(named: $0.name) })
     }
 
-    public static func sample(for template: String, agent: Bool? = nil) -> NotificationRecord {
+    public static func sample(for template: String, agent: Bool? = nil, destination: URL? = nil) -> NotificationRecord {
         let useAgent = agent ?? fields(in: template).contains(where: \.isAgentField)
-        return useAgent ? AgentReply.sampleRecord() : WebhookSender.sampleRecord()
+        guard useAgent else { return WebhookSender.sampleRecord() }
+        if WeComMarkdown.agentTemplate(template, destination: destination) != nil {
+            return AgentReply.sampleRecord(text: WeComMarkdown.sample)
+        }
+        return AgentReply.sampleRecord()
     }
 
     /// 匹配 `{{ 字段 }}`。
@@ -254,7 +258,9 @@ public enum TemplateRenderer {
         return first == "{" && !trimmed.hasPrefix("{{")
     }
 
-    public static func render(_ body: String, with record: NotificationRecord) throws -> RenderedMessage {
+    public static func render(_ template: String, with record: NotificationRecord, destination: URL? = nil) throws -> RenderedMessage {
+        let weComV2 = record.agentReply == nil ? nil : WeComMarkdown.agentTemplate(template, destination: destination)
+        let body = weComV2 ?? template
         let json = isJSONTemplate(body)
         let ns = body as NSString
         var output = ""
@@ -263,6 +269,9 @@ public enum TemplateRenderer {
             output += ns.substring(with: NSRange(location: cursor, length: range.location - cursor))
             guard let field = field(named: name) else { throw TemplateError.unknownField(name) }
             var value = record.value(for: field) ?? ""
+            if weComV2 != nil, field == .body || field == .agentReply {
+                value = WeComMarkdown.formatImages(in: value)
+            }
             if let f = try filter(in: name) { value = f.apply(value, field: field, record: record) }
             output += json ? jsonEscape(value) : value
             cursor = range.location + range.length

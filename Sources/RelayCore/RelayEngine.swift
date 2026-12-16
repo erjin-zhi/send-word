@@ -346,7 +346,7 @@ public final class RelayEngine: ObservableObject {
     public func sendTest(to webhook: Webhook, agent: Bool? = nil) {
         let session = self.session
         Task {
-            let sample = TemplateRenderer.sample(for: webhook.template, agent: agent)
+            let sample = TemplateRenderer.sample(for: webhook.template, agent: agent, destination: webhook.destinationURL)
             let result = await WebhookSender.send(sample, to: webhook, session: session)
             testResults[webhook.id] = result
             log.insert(DeliveryLogEntry(time: Date(), appName: "测试消息", title: "测试通知", result: result, record: sample, trigger: .test), at: 0)

@@ -67,8 +67,7 @@ public struct AgentReply: Hashable, Sendable, Identifiable {
     }
 
     /// 预览及测试消息不读取本机对话。
-    public static func sampleRecord() -> NotificationRecord {
-        let text = "已修复登录页的布局问题。\n新增 3 个测试，全部通过。"
+    public static func sampleRecord(text: String = "已修复登录页的布局问题。\n新增 3 个测试，全部通过。") -> NotificationRecord {
         let date = Date()
         let sample: [String: Any] = [
             "timestamp": NotificationRecord.dateFormatter.string(from: date),

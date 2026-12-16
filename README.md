@@ -38,7 +38,7 @@ SendWord forwards macOS notifications and final replies from AI coding agents to
 
 需要 Apple 芯片 Mac（M 系列），系统为 **macOS 15 或更新版本**。
 
-1. 前往[下载页面](https://github.com/erjin-zhi/send-word/releases/latest)，在 **Assets** 中下载应用压缩包，例如 `send-word-0.2.0.zip`。
+1. 前往[下载页面](https://github.com/erjin-zhi/send-word/releases/latest)，在 **Assets** 中下载应用压缩包，例如 `send-word-0.2.1.zip`。
 2. 解压后，将 `SendWord.app` 拖入「应用程序」文件夹。
 3. 首次打开会显示设置窗口。以后可点击菜单栏的捎信图标，选择「设置…」，也可以再次打开应用进入设置。
 
@@ -105,6 +105,8 @@ SendWord forwards macOS notifications and final replies from AI coding agents to
 ### 预览接收方会收到的内容
 
 在模板中输入 `@` 或点「插入字段」选择内容。图中的企业微信 Markdown 模板把工具名和项目名放在第一行，下面是完整回复。
+
+企微群机器人可用「企业微信 · Markdown V2」显示表格、列表和代码块。已有的旧版内置 Markdown 模板在转发 Agent 回复时会自动适配，详见[企微模板说明](docs/advanced-usage.md#企业微信-markdown-v2)。
 
 ![WebHook 编辑器使用 Agent 回复示例，预览 Codex 修复登录页并通过测试的消息](docs/images/webhooks.png)
 

@@ -61,16 +61,15 @@ public enum WebhookSender {
                 requests: sent, partCount: partCount, responseBody: response.map(responseText), duration: duration
             )
         }
-        guard let url = URL(string: webhook.url.trimmingCharacters(in: .whitespaces)),
+        guard let url = webhook.destinationURL,
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https"
         else { return result(nil, "WebHook 地址无效") }
 
         let message: RenderedMessage
         let bodies: [Data]
         do {
-            message = try TemplateRenderer.render(webhook.template, with: record)
-            if record.agentReply != nil, message.isJSON,
-               url.host?.lowercased() == "qyapi.weixin.qq.com", url.path == "/cgi-bin/webhook/send" {
+            message = try TemplateRenderer.render(webhook.template, with: record, destination: url)
+            if record.agentReply != nil, message.isJSON, url.isWeComRobot {
                 bodies = try weComBodies(message.body)
             } else {
                 bodies = [message.body]
@@ -109,42 +108,23 @@ public enum WebhookSender {
     /// 按最终渲染出的内容计量，连同模板标题和分段编号一起控制字节数。
     private static func weComBodies(_ data: Data) throws -> [Data] {
         guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = json["msgtype"] as? String, type == "text" || type == "markdown",
+              let type = json["msgtype"] as? String, ["text", "markdown", "markdown_v2"].contains(type),
               var payload = json[type] as? [String: Any], let content = payload["content"] as? String
         else { return [data] }
         let limit = type == "text" ? 2_000 : 4_000
         let bytes = content.utf8.count
         guard bytes > limit else { return [data] }
 
-        // 段数不会超过字节数。预留编号后，按完整字符切分，优先在后半段的换行处断开。
+        // 分段编号也计入字节预算。
         let budget = limit - "[\(bytes)/\(bytes)]\n".utf8.count
-        var parts: [Substring] = []
-        var start = content.startIndex
-        while start < content.endIndex {
-            var end = start
-            var newline: String.Index?
-            var size = 0
-            while end < content.endIndex {
-                let character = content[end]
-                size += character.utf8.count
-                if size > budget { break }
-                content.formIndex(after: &end)
-                if character.isNewline, size >= budget / 2 { newline = end }
-            }
-            guard end != start else { throw OversizedCharacter() }
-            if end != content.endIndex, let newline { end = newline }
-            parts.append(content[start..<end])
-            start = end
-        }
+        let parts = try type == "markdown_v2"
+            ? WeComMarkdownChunks.split(content, budget: budget)
+            : WeComMarkdownChunks.plainSplit(content, budget: budget)
         return try parts.enumerated().map { index, part in
             payload["content"] = "[\(index + 1)/\(parts.count)]\n\(part)"
             json[type] = payload
             return try JSONSerialization.data(withJSONObject: json, options: [.withoutEscapingSlashes])
         }
-    }
-
-    private struct OversizedCharacter: Error, CustomStringConvertible {
-        var description: String { "消息中有单个字符超过企业微信分段长度，无法发送" }
     }
 
     /// 返回内容转成文字，最多保留 8 KB。

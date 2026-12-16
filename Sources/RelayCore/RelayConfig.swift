@@ -8,6 +8,8 @@ public struct Webhook: Codable, Identifiable, Hashable, Sendable {
     /// 消息模板正文，用 `{{字段}}` 引用通知字段。
     public var template: String
 
+    public var destinationURL: URL? { URL(string: url.trimmingCharacters(in: .whitespaces)) }
+
     public init(id: UUID = UUID(), name: String, url: String, enabled: Bool = true, template: String = BuiltinTemplates.genericJSON.body) {
         self.id = id
         self.name = name

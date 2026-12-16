@@ -134,9 +134,10 @@ final class RelayCoreTests: XCTestCase {
         r.body = "A \"引号\"\nB"
         let msg = try TemplateRenderer.render(BuiltinTemplates.wecomMarkdown.body, with: r)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: msg.body) as? [String: Any])
-        XCTAssertEqual(obj["msgtype"] as? String, "markdown")
-        let content = try XCTUnwrap((obj["markdown"] as? [String: Any])?["content"] as? String)
-        XCTAssertEqual(content, "**【捎信】第一行 第二行**\nA \"引号\"\nB")
+        XCTAssertEqual(obj["msgtype"] as? String, "markdown_v2")
+        XCTAssertNil(obj["markdown"])
+        let content = try XCTUnwrap((obj["markdown_v2"] as? [String: Any])?["content"] as? String)
+        XCTAssertEqual(content, "**【捎信】第一行 第二行**\n\nA \"引号\"\nB")
     }
 
     func testPlatformErrorDetection() {
