@@ -10,7 +10,28 @@
 
 SendWord forwards macOS notifications and final replies from AI coding agents to WeCom, Feishu, DingTalk, or your own webhook.
 
-[下载最新版](https://github.com/erjin-zhi/send-word/releases/latest) · [安装](#安装) · [开始使用](#开始使用) · [界面预览](#界面预览) · [常见问题](#常见问题)
+[快捷安装](#快捷安装) · [下载最新版](https://github.com/erjin-zhi/send-word/releases/latest) · [开始使用](#开始使用) · [界面预览](#界面预览) · [常见问题](#常见问题)
+
+## 快捷安装
+
+需要 Apple 芯片 Mac（M 系列），系统为 **macOS 15 或更新版本**。推荐使用 [Homebrew](https://github.com/erjin-zhi/homebrew-tap) 一键安装（会自动解除首次打开的系统隔离拦截）：
+
+```bash
+brew tap erjin-zhi/tap
+brew trust erjin-zhi/tap # Homebrew 7+ 首次需要
+brew install --cask send-word
+```
+
+<details>
+<summary>手动下载安装（GitHub Releases）</summary>
+
+1. 前往[下载页面](https://github.com/erjin-zhi/send-word/releases/latest)，在 **Assets** 中下载应用压缩包（如 `send-word-0.2.1.zip`）。
+2. 解压后，将 `SendWord.app` 拖入「应用程序」文件夹。
+3. 捎信使用临时签名，尚未经过 Apple 公证。若首次打开提示无法验证开发者，请确认安装包来自项目发布页且未遭篡改，再前往「系统设置 → 隐私与安全性」点击「仍要打开」。详见 [Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)。
+
+</details>
+
+首次打开会显示设置窗口。以后可点击菜单栏的捎信图标，选择「设置…」，也可以再次打开应用进入设置。
 
 ## 能帮你做什么
 
@@ -33,16 +54,6 @@ SendWord forwards macOS notifications and final replies from AI coding agents to
 </details>
 
 所有截图均使用示例数据，授权状态和发送结果为模拟演示，不含真实密钥或私人会话。
-
-## 安装
-
-需要 Apple 芯片 Mac（M 系列），系统为 **macOS 15 或更新版本**。
-
-1. 前往[下载页面](https://github.com/erjin-zhi/send-word/releases/latest)，在 **Assets** 中下载应用压缩包，例如 `send-word-0.2.1.zip`。
-2. 解压后，将 `SendWord.app` 拖入「应用程序」文件夹。
-3. 首次打开会显示设置窗口。以后可点击菜单栏的捎信图标，选择「设置…」，也可以再次打开应用进入设置。
-
-捎信使用临时签名，尚未经过 Apple 公证。若首次打开时提示无法验证开发者，请先确认安装包来自项目发布页且未遭篡改，再前往「系统设置 → 隐私与安全性」，点击「仍要打开」。详见 [Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)。
 
 ## 开始使用
 
